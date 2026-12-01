@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import audit, desk, sessions, throttle
+from . import audit, desk, recovery, sessions, throttle
 from .crypto import Secrets
 from .protocol import conflict
 from .storage import SCHEMA_VERSION, Store
@@ -119,6 +119,7 @@ def quarantine(store: Store, owner_password: str) -> dict:
         tx.execute("UPDATE member SET held=1, epoch=epoch+1 WHERE epoch>0")
         tx.execute("UPDATE terminal SET enabled=0, revision=revision+1 WHERE enabled=1")
         tx.execute("UPDATE site SET enabled=0 WHERE enabled=1")
+        recovery.quarantine_scope(tx)
         throttle.clear(tx, throttle.STAFF_ACCOUNT, tx.secrets.index("staff-account", owner["username"]))
         throttle.clear(tx, throttle.STAFF_TOTAL, "all")
         sequence = audit.record(

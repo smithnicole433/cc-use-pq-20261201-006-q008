@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from . import audit, desk, directory, intake, interventions, protocol as p, sessions, signin, throttle
+from . import audit, desk, directory, intake, interventions, protocol as p, recovery, sessions, signin, throttle
 from .storage import Store, Transaction
 
 AUTH_STAFF = "staff"
@@ -45,6 +45,10 @@ AFTER_ID = p.OptionalField(p.ID, "")
 AFTER_SITE = p.OptionalField(p.SITE, "")
 SEQUENCE = p.number(0, 2 ** 63 - 1)
 PERMIT_STATE = p.option("submitted", "approved", "collected", "cancelled", "expired")
+EVIDENCE_KIND = p.option(*recovery.KINDS)
+EVIDENCE_OUTCOME = p.option(*recovery.OUTCOMES)
+EVIDENCE_REF = p.pattern(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,47}", "资料来源编号")
+EVIDENCE_ID = p.pattern(r"ev-[a-f0-9]{24}", "核验记录编号")
 
 
 def register_staff(
@@ -235,6 +239,28 @@ OPERATIONS = {
     }),
     "maintenance/sweep": Operation(AUTH_STAFF, sweep, {
         "batch": p.OptionalField(p.number(1, 500), 100),
+    }),
+    "recovery/declare": Operation(AUTH_STAFF, recovery.declare, {
+        "site": p.SITE,
+        "declared_through": SEQUENCE,
+    }),
+    "recovery/evidence": Operation(AUTH_STAFF, recovery.record_evidence, {
+        "site": p.SITE,
+        "reference": EVIDENCE_REF,
+        "lead": p.USERNAME,
+        "kind": EVIDENCE_KIND,
+        "effective_at": SEQUENCE,
+        "member_id": p.OptionalField(p.ID, None),
+        "through": p.OptionalField(SEQUENCE, None),
+        "resolves": p.OptionalField(EVIDENCE_ID, None),
+        "outcome": p.OptionalField(EVIDENCE_OUTCOME, None),
+        "note": p.OptionalField(p.text(160), ""),
+    }),
+    "recovery/report": Operation(AUTH_STAFF, recovery.report, {
+        "site": p.SITE,
+    }),
+    "recovery/open": Operation(AUTH_STAFF, recovery.open_site, {
+        "site": p.SITE,
     }),
 }
 

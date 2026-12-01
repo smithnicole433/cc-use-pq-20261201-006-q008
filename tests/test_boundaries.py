@@ -165,7 +165,19 @@ class ArchiveProtection(DeskCase):
         self.error("password_reset_required", owner, "staff/availability", username="review01", enabled=True)
         owner.call("staff/password", username="review01", password="rotated reviewer phrase")
         owner.call("staff/availability", username="review01", enabled=True)
-        owner.call("sites/availability", site=SITE, enabled=True)
+        self.error("recovery_pending", owner, "sites/availability", site=SITE, enabled=True)
+        owner.call("recovery/declare", site=SITE, declared_through=self.lab.clock.tick)
+        report = owner.call("recovery/report", site=SITE)
+        self.assertEqual(report["blockers"], ["recovery_coverage_incomplete"])
+        owner.call(
+            "recovery/evidence", site=SITE, reference="archive-audit-1",
+            lead="owner", kind="boundary", effective_at=self.lab.clock.tick,
+            through=self.lab.clock.tick, note="存档与审计记录一致",
+        )
+        opened = owner.call("recovery/open", site=SITE)
+        self.assertTrue(opened["site"]["enabled"])
+        self.assertEqual(opened["site"]["state"], "open")
+        self.assertFalse(opened["ready_to_open"])
         reviewer = api.as_staff(api.call("staff/login", username="review01",
                                         password="rotated reviewer phrase")["staff_session"])
         entries = reviewer.call("roster/list", site=SITE)

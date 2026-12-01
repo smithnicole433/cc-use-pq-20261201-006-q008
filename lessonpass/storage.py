@@ -10,8 +10,17 @@ from pathlib import Path
 from .crypto import Secrets
 from .protocol import Denied, Problem
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+LEGACY_SCHEMA_VERSION = 1
 MAX_UNIX_TIME = 253402300799
+
+
+def recovery_schema() -> str:
+    """返回只含恢复相关表的建表语句，供旧库升级使用。"""
+    text = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+    marker = "CREATE TABLE IF NOT EXISTS site_recovery"
+    start = text.index(marker)
+    return text[start:]
 
 
 @dataclass(frozen=True)
@@ -52,14 +61,44 @@ class Store:
         db = self.connection(create=True)
         try:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, SCHEMA_VERSION):
+            if version not in (0, LEGACY_SCHEMA_VERSION, SCHEMA_VERSION):
                 raise RuntimeError("数据库结构版本不受支持")
             db.execute("PRAGMA journal_mode = WAL")
-            schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
-            db.executescript("BEGIN IMMEDIATE;\n" + schema)
-            proof = self.secrets.index("database", "lessonpass-v1")
-            db.execute("INSERT OR IGNORE INTO service_settings VALUES ('key_check', ?)", (proof,))
+            if version == 0:
+                schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+                db.executescript("BEGIN IMMEDIATE;\n" + schema)
+                proof = self.secrets.index("database", "lessonpass-v1")
+                db.execute("INSERT OR IGNORE INTO service_settings VALUES ('key_check', ?)", (proof,))
+            else:
+                db.execute("BEGIN IMMEDIATE")
             self._check_key(db)
+            if version == 0:
+                db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            elif version == LEGACY_SCHEMA_VERSION:
+                self.add_recovery_tables(db)
+                db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            db.commit()
+        finally:
+            db.close()
+
+    @staticmethod
+    def add_recovery_tables(db: sqlite3.Connection) -> None:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='site_recovery'"
+        ).fetchone():
+            db.executescript(recovery_schema())
+
+    def upgrade(self) -> None:
+        db = self.connection()
+        try:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == SCHEMA_VERSION:
+                return
+            if version != LEGACY_SCHEMA_VERSION:
+                raise RuntimeError("数据库尚未初始化或版本不受支持")
+            db.execute("BEGIN IMMEDIATE")
+            self._check_key(db)
+            self.add_recovery_tables(db)
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             db.commit()
         finally:

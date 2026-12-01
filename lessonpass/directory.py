@@ -107,6 +107,11 @@ def set_site_enabled(tx: Transaction, actor: StaffActor, *, site: str, enabled: 
     actor.require_owner()
     row = get_site(tx, site)
     if bool(row["enabled"]) != enabled:
+        if enabled:
+            # 恢复完成后由恢复入口启用本站，避免绕过核验直接开放。
+            state = tx.one("SELECT state FROM site_recovery WHERE site=?", (site,))
+            if state is not None and state["state"] != "open":
+                raise conflict("recovery_pending", "本站尚未完成恢复核验，请通过恢复核验开放")
         tx.execute("UPDATE site SET enabled=? WHERE code=?", (enabled, site))
         if not enabled:
             sessions.close_seats(tx, "site_disabled", site=site)
@@ -133,6 +138,16 @@ def list_sites(tx: Transaction, actor: StaffActor, *, after: str, limit: int) ->
             (actor.username, after, limit + 1),
         )
         items = [{**site_view(site), "role": site["role"]} for site in sites[:limit]]
+    states = {
+        row["site"]: row["state"]
+        for row in tx.rows(
+            "SELECT site, state FROM site_recovery WHERE site IN ("
+            + ",".join("?" * len(items)) + ")",
+            tuple(item["site"] for item in items),
+        )
+    } if items else {}
+    for item in items:
+        item["recovery"] = states.get(item["site"], "open")
     return {"sites": items, "next_after": items[-1]["site"] if len(sites) > limit else None}
 
 

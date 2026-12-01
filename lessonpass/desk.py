@@ -256,6 +256,12 @@ def collect(tx: Transaction, terminal: TerminalActor, *, code: str, badge: str, 
     next_epoch = member["epoch"] + 1
     secret = tx.secrets.protect("pin", next_pin)
     tx.execute("UPDATE member SET pin=?, epoch=?, held=0 WHERE member_id=?", (secret, next_epoch, member["member_id"]))
+    tx.execute(
+        "INSERT INTO recovery_credential(member_id, issued_at, lost_at, lost_evidence) VALUES (?, ?, NULL, NULL) "
+        "ON CONFLICT(member_id) DO UPDATE SET issued_at=MAX(issued_at, excluded.issued_at), "
+        "lost_at=NULL, lost_evidence=NULL",
+        (member["member_id"], tx.now),
+    )
     sessions.close_seats(tx, "credential_changed", member_id=member["member_id"])
     throttle.clear(tx, throttle.MEMBER_ACCOUNT, tx.secrets.index("member-account", badge))
     transition(tx, permit, "collected", actor=terminal.terminal_id, cause="credential_issued")

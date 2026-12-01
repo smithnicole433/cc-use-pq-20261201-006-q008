@@ -161,3 +161,57 @@ CREATE TABLE IF NOT EXISTS intake (
     UNIQUE(site, member_id),
     FOREIGN KEY(member_id, site) REFERENCES registration(member_id, site)
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS site_recovery (
+    site TEXT PRIMARY KEY REFERENCES site(code),
+    state TEXT NOT NULL DEFAULT 'closed' CHECK(state IN ('closed', 'open')),
+    declared_through INTEGER NOT NULL DEFAULT 0 CHECK(declared_through >= 0),
+    coverage_through INTEGER NOT NULL DEFAULT 0 CHECK(coverage_through >= 0),
+    declared_at INTEGER NOT NULL,
+    declared_by TEXT NOT NULL,
+    opened_at INTEGER,
+    opened_by TEXT,
+    updated_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS recovery_evidence (
+    evidence_id TEXT PRIMARY KEY,
+    site TEXT NOT NULL REFERENCES site(code),
+    reference TEXT NOT NULL,
+    lead TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN (
+        'credential_lost', 'eligibility_revoked', 'eligibility_granted', 'boundary', 'resolution'
+    )),
+    effective_at INTEGER NOT NULL CHECK(effective_at >= 0),
+    member_id TEXT REFERENCES member(member_id),
+    through INTEGER CHECK(through IS NULL OR through >= 0),
+    resolves TEXT REFERENCES recovery_evidence(evidence_id),
+    outcome TEXT CHECK(outcome IS NULL OR outcome IN ('granted', 'revoked')),
+    note TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL CHECK(state IN ('applied', 'conflict', 'resolved')),
+    effect TEXT NOT NULL DEFAULT '{}',
+    recorded_at INTEGER NOT NULL,
+    recorded_by TEXT NOT NULL,
+    UNIQUE(site, reference)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS recovery_evidence_state ON recovery_evidence(site, state, effective_at);
+CREATE INDEX IF NOT EXISTS recovery_evidence_member ON recovery_evidence(site, member_id, effective_at);
+
+CREATE TABLE IF NOT EXISTS recovery_fact (
+    site TEXT NOT NULL REFERENCES site(code),
+    member_id TEXT NOT NULL REFERENCES member(member_id),
+    fact TEXT NOT NULL CHECK(fact = 'eligibility'),
+    outcome TEXT NOT NULL CHECK(outcome IN ('granted', 'revoked')),
+    effective_at INTEGER NOT NULL CHECK(effective_at >= 0),
+    evidence_id TEXT NOT NULL REFERENCES recovery_evidence(evidence_id),
+    PRIMARY KEY (site, member_id, fact)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS recovery_credential (
+    member_id TEXT PRIMARY KEY REFERENCES member(member_id),
+    issued_at INTEGER NOT NULL DEFAULT 0 CHECK(issued_at >= 0),
+    lost_at INTEGER CHECK(lost_at IS NULL OR lost_at >= 0),
+    lost_evidence TEXT,
+    CHECK(lost_at IS NULL OR lost_at >= 0)
+) STRICT;

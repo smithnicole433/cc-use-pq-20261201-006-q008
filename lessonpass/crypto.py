@@ -69,3 +69,12 @@ def random_id() -> str:
 
 def badge() -> str:
     return f"{secrets.randbelow(10 ** 10):010d}"
+
+
+def evidence_id() -> str:
+    return "ev-" + secrets.token_hex(12)
+
+
+def evidence_fingerprint(values: list[str]) -> str:
+    joined = "\0".join(values).encode("utf-8")
+    return hmac.new(b"lessonpass-evidence", joined, hashlib.sha256).hexdigest()

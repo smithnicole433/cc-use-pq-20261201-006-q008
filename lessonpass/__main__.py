@@ -67,6 +67,7 @@ def init(args: argparse.Namespace) -> None:
 def serve(args: argparse.Namespace) -> None:
     port = protocol.number(0, 65_535)(args.port)
     store = Store(args.db, Secrets.read(args.key))
+    store.upgrade()
     with store.transaction() as tx:
         if tx.one("SELECT 1 FROM staff WHERE owner=1") is None:
             raise RuntimeError("请先设置首位管理员")
